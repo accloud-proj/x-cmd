@@ -149,7 +149,7 @@ func TestZshPromptAppearsAfterInteractiveStartup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "starship"), []byte("#!/bin/sh\nprintf '\\nx-cmd metadata\\n❯ %s' \"$*\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("PROMPT='$(starship prompt --status=$?)'\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("setopt promptsubst\nPROMPT='$(starship prompt --status=$?)'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	environmentInput := []string{"HOME=" + home, "PATH=" + bin}
@@ -167,6 +167,79 @@ func TestZshPromptAppearsAfterInteractiveStartup(t *testing.T) {
 	prompt := string(output)
 	if !strings.Contains(prompt, "%F{cyan}[proxy]%f x-cmd metadata\n❯ prompt --status=1") || strings.Contains(prompt, "[proxy]\n") {
 		t.Fatalf("Zsh did not put the proxy marker on Starship's first visible prompt line: %q", output)
+	}
+}
+
+func TestZshPromptPreservesLiteralShellMetacharacters(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	for _, prompt := range []string{"%n@%m %~ %# ", "hello (world); [ready] > ", "$(printf unexpected) > "} {
+		t.Run(prompt, func(t *testing.T) {
+			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("PROMPT="+shellQuote(prompt)+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args, environment, cleanup, err := preparePrompt("zsh", []string{"-i", "-c", "__x_cmd_render_proxy_prompt"}, []string{"HOME=" + home})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			command := exec.Command(zsh, args...)
+			command.Env = environment
+			output, err := command.CombinedOutput()
+			if err != nil || string(output) != "%F{cyan}[proxy]%f "+prompt {
+				t.Fatalf("zsh prompt = %q, error = %v", output, err)
+			}
+		})
+	}
+}
+
+func TestZshInteractivePromptWithoutPromptSubstitution(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte("unsetopt promptsubst\nPROMPT='$(printf unexpected) > '\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, environment, cleanup, err := preparePrompt("zsh", []string{"-i"}, []string{"HOME=" + home, "TERM=dumb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	command := exec.Command(zsh, args...)
+	command.Env = environment
+	command.Stdin = strings.NewReader("exit\n")
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "[proxy]") || !strings.Contains(string(output), "$(printf unexpected) > ") {
+		t.Fatalf("interactive zsh prompt = %q, error = %v", output, err)
+	}
+}
+
+func TestZshInteractivePromptPreservesExitStatus(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	home := t.TempDir()
+	rc := "setopt promptsubst\nPROMPT='status=$(printf %s $?) > '\n"
+	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args, environment, cleanup, err := preparePrompt("zsh", []string{"-i"}, []string{"HOME=" + home, "TERM=dumb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	command := exec.Command(zsh, args...)
+	command.Env = environment
+	command.Stdin = strings.NewReader("false\nexit 0\n")
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "status=0 > ") || !strings.Contains(string(output), "status=1 > ") {
+		t.Fatalf("interactive zsh prompts = %q, error = %v", output, err)
 	}
 }
 

@@ -197,16 +197,24 @@ __x_cmd_proxy_prompt
 		zshrc += "if [ -r " + shellQuote(filepath.Join(originalZdotdir, ".zshrc")) + " ]; then source " + shellQuote(filepath.Join(originalZdotdir, ".zshrc")) + "; fi\n"
 		zshrc += "ZDOTDIR=" + shellQuote(directory) + "\n"
 		zshrc += `__x_cmd_original_prompt=$PROMPT
+if [[ -o promptsubst ]]; then
+  __x_cmd_prompt_subst=1
+else
+  __x_cmd_prompt_subst=0
+fi
 __x_cmd_render_proxy_prompt() {
   local exit_status=$?
-  local prompt_expression=${__x_cmd_original_prompt//\$\?/$exit_status}
-  local rendered
-  eval "rendered=$prompt_expression" || return
+  local rendered=$__x_cmd_original_prompt
+  if [[ $__x_cmd_prompt_subst == 1 ]]; then
+    rendered=${rendered//\$\?/$exit_status}
+    rendered=${(e)rendered}
+  fi
   while [[ "$rendered" == $'\n'* ]]; do
     rendered=${rendered#$'\n'}
   done
   print -rn -- "%F{cyan}[proxy]%f $rendered"
 }
+setopt promptsubst
 PROMPT='$( __x_cmd_render_proxy_prompt )'
 typeset +x ZDOTDIR
 `
