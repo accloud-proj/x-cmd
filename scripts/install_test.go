@@ -164,6 +164,7 @@ func TestPowerShellInstallerConfiguresProfile(t *testing.T) {
 		t.Skip("PowerShell is not installed")
 	}
 	home, fixture := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "host-config"))
 	var archive bytes.Buffer
 	zipWriter := zip.NewWriter(&archive)
 	entry, err := zipWriter.Create("x-cmd.exe")
@@ -181,7 +182,7 @@ func TestPowerShellInstallerConfiguresProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment := append(os.Environ(), "HOME="+home, "LOCALAPPDATA="+home, "FIXTURE="+fixture, "INSTALL_SCRIPT="+script)
+	environment := append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "LOCALAPPDATA="+home, "FIXTURE="+fixture, "INSTALL_SCRIPT="+script)
 	probe := exec.Command(pwsh, "-NoProfile", "-Command", "$PROFILE.CurrentUserAllHosts")
 	probe.Env = environment
 	profileOutput, err := probe.Output()
