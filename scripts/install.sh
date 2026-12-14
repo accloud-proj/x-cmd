@@ -136,4 +136,53 @@ if [ -n "$GITHUB_MIRROR" ]; then
   "$INSTALL_DIR/x-cmd" config set --github-mirror "$GITHUB_MIRROR"
 fi
 echo "Installed executable: ${INSTALL_DIR}/x-cmd"
-case ":$PATH:" in *":$INSTALL_DIR:"*) ;; *) echo "Please Add this directory to PATH: ${INSTALL_DIR}" ;; esac
+
+add_path_config() {
+  config_file="$1"
+  config_line="$2"
+  mkdir -p "$(dirname "$config_file")"
+  if [ -f "$config_file" ] && grep -Fqx '# x-cmd PATH' "$config_file"; then
+    return
+  fi
+  printf '\n# x-cmd PATH\n%s\n' "$config_line" >> "$config_file"
+  echo "Updated PATH configuration: ${config_file}"
+}
+
+parent_shell="$(ps -p "${PPID:-0}" -o comm= 2>/dev/null | awk '{print $1}' || :)"
+parent_shell="${parent_shell##*/}"
+parent_shell="${parent_shell#-}"
+case "$parent_shell" in
+  bash|zsh|fish|sh) current_shell="$parent_shell" ;;
+  *) current_shell="${SHELL:-}"; current_shell="${current_shell##*/}" ;;
+esac
+path_line='case ":${PATH-}:" in *":$HOME/.local/x-cmd:"*) ;; *) export PATH="$HOME/.local/x-cmd:${PATH-}" ;; esac'
+case "$current_shell" in
+  bash)
+    add_path_config "$HOME/.bashrc" "$path_line"
+    if [ -f "$HOME/.bash_profile" ]; then
+      login_config="$HOME/.bash_profile"
+    elif [ -f "$HOME/.bash_login" ]; then
+      login_config="$HOME/.bash_login"
+    elif [ -f "$HOME/.profile" ]; then
+      login_config="$HOME/.profile"
+    else
+      login_config="$HOME/.bash_profile"
+    fi
+    add_path_config "$login_config" "$path_line"
+    ;;
+  zsh)
+    add_path_config "${ZDOTDIR:-$HOME}/.zshrc" "$path_line"
+    ;;
+  fish)
+    add_path_config "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish" \
+      'contains -- "$HOME/.local/x-cmd" $PATH; or set -gx PATH "$HOME/.local/x-cmd" $PATH'
+    ;;
+  sh)
+    add_path_config "$HOME/.profile" "$path_line"
+    ;;
+  *)
+    echo "Could not detect a supported shell. Add ${INSTALL_DIR} to PATH manually." >&2
+    exit 1
+    ;;
+esac
+echo "Restart your shell or source its configuration to use x-cmd."

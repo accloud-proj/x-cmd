@@ -56,6 +56,18 @@ function Invoke-GitHubDownload([string]$FileName, [string]$Destination) {
     }
 }
 
+function Add-PathProfile {
+    $profilePath = $PROFILE.CurrentUserAllHosts
+    $profileDirectory = Split-Path -Parent $profilePath
+    New-Item -ItemType Directory -Path $profileDirectory -Force | Out-Null
+    if ((Test-Path -LiteralPath $profilePath) -and (Select-String -LiteralPath $profilePath -Pattern '^# x-cmd PATH$' -Quiet)) {
+        return
+    }
+    $pathLine = 'if (($env:Path -split '';'') -notcontains "$env:LOCALAPPDATA\x-cmd") { $env:Path = "$env:LOCALAPPDATA\x-cmd;$env:Path" }'
+    Add-Content -LiteralPath $profilePath -Value "`n# x-cmd PATH`n$pathLine"
+    Write-Host "Updated PATH configuration: $profilePath"
+}
+
 $temporaryDirectory = Join-Path ([System.IO.Path]::GetTempPath()) ("x-cmd-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $temporaryDirectory | Out-Null
 try {
@@ -80,9 +92,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Failed to save GitHub routing settings" }
     }
     Write-Host "Installed executable: $installedPath"
-    if (($env:Path -split ';') -notcontains $InstallDir) {
-        Write-Host "Please Add this directory to PATH: $InstallDir"
-    }
+    Add-PathProfile
+    Write-Host "Restart PowerShell or reload its profile to use x-cmd."
 }
 finally {
     Remove-Item $temporaryDirectory -Recurse -Force -ErrorAction SilentlyContinue
