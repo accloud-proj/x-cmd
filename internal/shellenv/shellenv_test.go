@@ -109,6 +109,52 @@ func TestBashPromptAppearsAfterInteractiveStartup(t *testing.T) {
 	}
 }
 
+func TestBashPromptCommandPreservesUserHooks(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	for _, tc := range []struct {
+		name, command string
+		array         bool
+	}{
+		{"empty", "", false},
+		{"no semicolon", `PROMPT_COMMAND='printf "user-hook\n"; PS1="original> "'`, false},
+		{"trailing semicolon", `PROMPT_COMMAND='printf "user-hook\n"; PS1="original> "; '`, false},
+		{"trailing comment", `PROMPT_COMMAND='printf "user-hook\n"; PS1="original> " # comment'`, false},
+		{"array", `PROMPT_COMMAND=('printf "user-hook\n"; PS1="original> "')`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.array && exec.Command(bash, "-c", `(( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) ))`).Run() != nil {
+				t.Skip("array PROMPT_COMMAND requires Bash 5.1 or later")
+			}
+			home := t.TempDir()
+			rc := "PS1='original> '\n" + tc.command + "\n"
+			if err := os.WriteFile(filepath.Join(home, ".bashrc"), []byte(rc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args, environment, cleanup, err := preparePrompt("bash", []string{"-i"}, []string{"HOME=" + home, "TERM=dumb"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cleanup()
+			command := exec.Command(bash, args...)
+			command.Env = environment
+			command.Stdin = strings.NewReader(":\nexit\n")
+			output, err := command.CombinedOutput()
+			if err != nil || strings.Contains(string(output), "syntax error") {
+				t.Fatalf("interactive bash failed: %v: %s", err, output)
+			}
+			if count := strings.Count(string(output), "[proxy]"); count < 2 {
+				t.Errorf("proxy marker missing from repeated prompts: %s", output)
+			}
+			if tc.command != "" && strings.Count(string(output), "user-hook") < 2 {
+				t.Errorf("user hook did not run at each prompt: %s", output)
+			}
+		})
+	}
+}
+
 func TestPreparePromptWrapsZshStartupAndRestoresUserConfig(t *testing.T) {
 	home := t.TempDir()
 	args, environment, cleanup, err := preparePrompt("zsh", []string{"-i"}, []string{"HOME=" + home})

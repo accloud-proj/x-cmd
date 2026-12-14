@@ -169,7 +169,8 @@ func preparePrompt(name string, args, environment []string) ([]string, []string,
 }
 case "$(declare -p PROMPT_COMMAND 2>/dev/null)" in
   "declare -a"*) PROMPT_COMMAND+=(__x_cmd_proxy_prompt) ;;
-  *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }__x_cmd_proxy_prompt" ;;
+  *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND
+}__x_cmd_proxy_prompt" ;;
 esac
 __x_cmd_proxy_prompt
 `
